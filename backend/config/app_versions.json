@@ -2,14 +2,14 @@
   "mesero": {
     "versionCode": 32,
     "versionName": "1.0.31",
-    "apkUrl": "/apks/mesero.apk",
+    "apkUrl": "https://raw.githubusercontent.com/fcalle2bluu/coffe_shop/main/backend/public/apks/mesero.apk",
     "notas": "En Control Diario, al pie de la pantalla, el administrador ahora ve lo que se vendio hoy de los productos vinculados a la lista, separado en cocina y barra, para leerlo al lado del conteo que manda el personal.",
     "obligatoria": true
   },
   "comandas": {
     "versionCode": 13,
     "versionName": "1.0.12",
-    "apkUrl": "/apks/comandas.apk",
+    "apkUrl": "https://raw.githubusercontent.com/fcalle2bluu/coffe_shop/main/backend/public/apks/comandas.apk",
     "notas": "Comanda mas compacta: el nombre del local y la mesa van en la misma linea, los titulos en mayuscula salen mas chicos, y el cierre queda pegado al total. Ocupa menos papel.",
     "obligatoria": true
   }

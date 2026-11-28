@@ -179,17 +179,25 @@ if (process.env.MCP_HTTP_ENABLED === 'true') {
 }
 
 // ==========================================
-// 5. ARCHIVOS ESTÁTICOS (FRONTEND)
+// 5. ARCHIVOS ESTÁTICOS (FRONTEND Y MEDIA)
 // ==========================================
-app.use(express.static(path.join(__dirname, '../frontend')));
+// Redireccionar descargas de APKs a GitHub (ancho de banda ilimitado y gratuito para no gastar cuota del servidor)
+app.get('/apks/:apkFile', (req, res) => {
+    const { apkFile } = req.params;
+    res.redirect(302, `https://raw.githubusercontent.com/fcalle2bluu/coffe_shop/main/backend/public/apks/${encodeURIComponent(apkFile)}`);
+});
 
-// APKs de las apps móviles, para que se puedan descargar y auto-actualizar
-// (se reemplazan/versionan vía backend/config/app_versions.json)
-app.use('/apks', express.static(path.join(__dirname, 'public/apks')));
+// Opciones de caché para que Cloudflare y los navegadores guarden archivos estáticos
+const staticOptions = {
+    maxAge: '7d', // 7 días en caché (evita descargas repetitivas y ahorra ancho de banda)
+    etag: true
+};
 
-// Servir fotos y archivos localmente (sin depender de Supabase Storage para no gastar cuota)
-app.use('/uploads', express.static(path.join(__dirname, 'public/uploads')));
-app.use('/storage/v1/object/public/insumos', express.static(path.join(__dirname, 'public/uploads')));
+app.use(express.static(path.join(__dirname, '../frontend'), { maxAge: '1h', etag: true }));
+
+// Servir fotos y archivos localmente con caché
+app.use('/uploads', express.static(path.join(__dirname, 'public/uploads'), staticOptions));
+app.use('/storage/v1/object/public/insumos', express.static(path.join(__dirname, 'public/uploads'), staticOptions));
 
 // ==========================================
 // 6. INICIAR SERVIDOR
