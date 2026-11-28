@@ -278,16 +278,16 @@ router.get('/media/:id', async (req, res) => {
         }
         const file = rows[0];
 
-        // 1. Si existe en disco local, servirlo desde disco para máxima velocidad
+        // 1. Si existe en disco local, servirlo desde disco para máxima velocidad con caché
         const localPath = path.join(__dirname, '../public/uploads', file.nombre);
         if (fs.existsSync(localPath)) {
-            return res.sendFile(localPath);
+            return res.sendFile(localPath, { maxAge: '30d' });
         }
 
         // 2. Servir directamente desde la BD (BYTEA)
         res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
         res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.nombre)}"`);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
         if (file.datos) {
             res.setHeader('Content-Length', file.datos.length);
             res.end(file.datos);

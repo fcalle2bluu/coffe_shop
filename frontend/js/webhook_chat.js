@@ -8,11 +8,20 @@ window.iniciarChatConsole = function() {
     cargarContactosChat();
     if (!chatInterval) {
         chatInterval = setInterval(() => {
+            if (document.hidden) return; // Si la pestaña está oculta/minimizada, no gastar ancho de banda
             cargarContactosChat(true); // Silent reload
             if (contactoActivo) {
                 cargarConversacionActiva(true); // Silent reload
             }
-        }, 2500);
+        }, 5000); // Intervalo optimizado para ahorrar datos
+
+        // Al regresar a la pestaña, refrescar de inmediato
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                cargarContactosChat(true);
+                if (contactoActivo) cargarConversacionActiva(true);
+            }
+        });
     }
 };
 

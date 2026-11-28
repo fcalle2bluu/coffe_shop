@@ -1,5 +1,6 @@
 // backend/server.js
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
 const path = require('path');
 
@@ -11,10 +12,13 @@ require('dotenv').config({ path: path.join(__dirname, '../.env') });
 require('./utils/logger');
 
 const app = express();
+app.enable('trust proxy');
 
 // ==========================================
-// 2. MIDDLEWARES (TRADUCTORES)
+// 2. MIDDLEWARES (COMPRESIÓN Y TRADUCTORES)
 // ==========================================
+// Compresión Gzip/Deflate para reducir hasta 80% el consumo de ancho de banda
+app.use(compression());
 app.use(cors());
 // Límite subido de 100kb (default) a 5mb: los informes en PDF envían gráficos
 // de Chart.js como imágenes PNG en base64 dentro del body JSON, que fácilmente
@@ -189,13 +193,14 @@ app.get('/apks/:apkFile', (req, res) => {
 
 // Opciones de caché para que Cloudflare y los navegadores guarden archivos estáticos
 const staticOptions = {
-    maxAge: '7d', // 7 días en caché (evita descargas repetitivas y ahorra ancho de banda)
+    maxAge: '30d', // 30 días en caché (evita descargas repetitivas y ahorra ancho de banda)
+    immutable: true,
     etag: true
 };
 
-app.use(express.static(path.join(__dirname, '../frontend'), { maxAge: '1h', etag: true }));
+app.use(express.static(path.join(__dirname, '../frontend'), { maxAge: '2h', etag: true }));
 
-// Servir fotos y archivos localmente con caché
+// Servir fotos y archivos localmente con caché agresivo
 app.use('/uploads', express.static(path.join(__dirname, 'public/uploads'), staticOptions));
 app.use('/storage/v1/object/public/insumos', express.static(path.join(__dirname, 'public/uploads'), staticOptions));
 

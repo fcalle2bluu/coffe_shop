@@ -22,8 +22,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // Cargar Catálogo e Inicializar Mesas
     cargarCatalogo();
     cargarMesas();
-    // Refresco en tiempo real del estado de mesas (ocupada/libre) cada 10s
-    setInterval(cargarMesas, 10000);
+    // Refresco en tiempo real del estado de mesas (ocupada/libre) cada 12s solo si la pestaña está activa
+    setInterval(() => {
+        if (document.hidden) return;
+        cargarMesas();
+    }, 12000);
     // Contador de tiempo de espera (mesas en rojo): se actualiza cada segundo
     // sin re-pedir nada al servidor, solo recalcula contra la hora local.
     setInterval(actualizarContadoresEspera, 1000);

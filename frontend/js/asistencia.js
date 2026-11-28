@@ -43,12 +43,11 @@ document.addEventListener('DOMContentLoaded', () => {
             })}`;
         }
 
-        // Auto-actualizar silenciosamente cada 3 segundos. Va igual que el puente
-        // del lector: si la pantalla refrescara más lento, una marcación recién
-        // registrada parecería tardar aunque ya esté guardada.
+        // Auto-actualizar silenciosamente cada 5 segundos si la pestaña está activa
         setInterval(() => {
+            if (document.hidden) return;
             cargarHistorialAsistencia(true);
-        }, 3000);
+        }, 5000);
     } else {
         // Ocultar tarjeta de historial de marcaciones
         const tarjetaHistorial = document.getElementById('tarjeta-historial-asistencia');

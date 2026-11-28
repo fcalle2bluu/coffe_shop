@@ -17,9 +17,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Cargar categorias para el modal
     cargarCategoriasSelect();
 
-    // Mesas listas para cobrar: primera carga + sondeo periódico (tiempo casi real)
+    // Mesas listas para cobrar: primera carga + sondeo periódico (tiempo casi real, solo si la pestaña está activa)
     cargarMesasParaCobrar();
-    setInterval(cargarMesasParaCobrar, 8000);
+    setInterval(() => {
+        if (document.hidden) return;
+        cargarMesasParaCobrar();
+    }, 10000);
 
     // Si esta pantalla se queda abierta y en otro lado se cierra la caja y se abre
     // una nueva (cambio de turno), antes el botón de cobrar seguía "activo" con el

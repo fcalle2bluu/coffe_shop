@@ -5,8 +5,11 @@ let ultimaFirmaPedidos = null;
 document.addEventListener('DOMContentLoaded', () => {
     cargarPedidosWhatsApp();
     
-    // Configurar recarga automática cada 10 segundos
-    setInterval(cargarPedidosWhatsApp, 10000);
+    // Configurar recarga automática solo si la pestaña está activa
+    setInterval(() => {
+        if (document.hidden) return;
+        cargarPedidosWhatsApp();
+    }, 12000);
 });
 
 async function cargarPedidosWhatsApp() {
