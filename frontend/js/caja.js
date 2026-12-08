@@ -317,7 +317,28 @@ function cerrarModales() {
 }
 
 // --- ACCIONES POST ---
+// Bandera para que dos toques seguidos en "Abrir Turno" (o un doble clic, o un
+// toque repetido en el celular cuando la conexión va lenta) no manden dos veces el
+// pedido de apertura. El servidor ya lo impide por su lado, pero evitarlo acá
+// también significa que el cajero no vea un error raro por su propio doble clic.
+let aperturaEnCurso = false;
 async function procesarApertura() {
+    if (aperturaEnCurso) return;
+    aperturaEnCurso = true;
+    const btnAbrir = document.querySelector('#modalAbrir button[onclick="procesarApertura()"]');
+    if (btnAbrir) {
+        btnAbrir.disabled = true;
+        btnAbrir.classList.add('opacity-50', 'cursor-not-allowed');
+        btnAbrir.textContent = 'Abriendo...';
+    }
+    const restaurarBoton = () => {
+        aperturaEnCurso = false;
+        if (btnAbrir) {
+            btnAbrir.disabled = false;
+            btnAbrir.classList.remove('opacity-50', 'cursor-not-allowed');
+            btnAbrir.textContent = 'Abrir Turno';
+        }
+    };
     const saldo = document.getElementById('inputSaldoInicial').value;
     const usuarioId = sessionStorage.getItem('usuario_id');
     try {
@@ -338,8 +359,10 @@ async function procesarApertura() {
         }
         
         cerrarModales();
+        restaurarBoton();
         cargarEstadoCaja();
     } catch (error) {
+        restaurarBoton();
         alert("Error: " + error.message);
     }
 }

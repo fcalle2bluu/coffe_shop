@@ -10,14 +10,21 @@ router.get('/estado', exigirRol('CAJERO'), async (req, res) => {
     try {
         const esCajero = rolDe(req) === 'CAJERO';
 
-        // Buscar si hay una caja abierta (fecha_cierre es null)
+        // Buscar si hay una caja abierta (fecha_cierre es null).
+        // El orden es ASC (la caja abierta más antigua) a propósito, igual que en
+        // ventas, comandas y gastos. Antes este endpoint usaba DESC mientras todo el
+        // resto del sistema tomaba la primera que devolviera la base sin ordenar: si
+        // por una carrera de tiempos llegaban a existir dos cajas abiertas, las ventas
+        // se guardaban en una y este panel mostraba la otra, así que el turno aparecía
+        // con Bs. 0.00 aunque hubiera vendido todo el día. Con el mismo criterio en
+        // todos lados, panel y ventas no pueden volver a apuntar a cajas distintas.
         const cajaRes = await pool.query(`
             SELECT c.*, u.nombre as usuario_nombre,
                    TO_CHAR(c.fecha_apertura AT TIME ZONE 'America/La_Paz', 'DD/MM/YYYY HH24:MI') as fecha_apertura_formateada
             FROM cajas c
             LEFT JOIN usuarios u ON c.usuario_id = u.id
-            WHERE c.fecha_cierre IS NULL 
-            ORDER BY c.id DESC LIMIT 1
+            WHERE c.fecha_cierre IS NULL
+            ORDER BY c.id ASC LIMIT 1
         `);
         
         if (cajaRes.rows.length === 0) {
@@ -71,20 +78,39 @@ router.get('/estado', exigirRol('CAJERO'), async (req, res) => {
 router.use(soloAdmin);
 
 // 2. Abrir un nuevo turno de caja
+//
+// Antes esto era un SELECT ("¿ya hay una caja abierta?") seguido de un INSERT, que
+// no es atómico. Si el botón "Abrir Turno" se tocaba dos veces, o la pantalla mandaba
+// el pedido dos veces, los dos pedidos hacían el SELECT antes de que ninguno hubiera
+// insertado: ambos veían "no hay caja abierta" y ambos insertaban. Así se abrieron
+// dos turnos con 8 milisegundos de diferencia el 07/12/2026, y las ventas del día
+// entero (Bs. 6.198) quedaron en uno mientras el panel mostraba el otro, vacío.
+// Ahora la apertura se serializa con un candado de la propia base: el segundo pedido
+// espera al primero y recién ahí revisa, con lo cual ya encuentra la caja abierta.
+const CANDADO_ABRIR_CAJA = 918273645; // número arbitrario, solo identifica este candado
 router.post('/abrir', async (req, res) => {
     const { saldo_inicial } = req.body;
     const usuario_id = usuarioId(req);
+    const client = await pool.connect();
     try {
+        await client.query('BEGIN');
+        // Solo un pedido de apertura a la vez; el candado se suelta solo al terminar
+        // la transacción (haga COMMIT o ROLLBACK).
+        await client.query('SELECT pg_advisory_xact_lock($1)', [CANDADO_ABRIR_CAJA]);
+
         // Verificar que no haya otra caja abierta
-        const validacion = await pool.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1');
+        const validacion = await client.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1');
         if (validacion.rows.length > 0) {
+            await client.query('ROLLBACK');
             return res.status(400).json({ error: 'Ya existe una caja abierta. Ciérrala primero.' });
         }
 
-        const result = await pool.query(`
+        const result = await client.query(`
             INSERT INTO cajas (saldo_inicial, usuario_id, fecha_apertura)
             VALUES ($1, $2, NOW()) RETURNING id
         `, [saldo_inicial, usuario_id || null]);
+
+        await client.query('COMMIT');
 
         registrarBitacora({
             usuario_id, accion: 'ABRIR_CAJA', entidad_tipo: 'caja', entidad_id: result.rows[0].id,
@@ -93,8 +119,16 @@ router.post('/abrir', async (req, res) => {
 
         res.status(201).json({ message: 'Caja abierta con éxito', id: result.rows[0].id });
     } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        // 23505 = el índice único de la base rechazó una segunda caja abierta. Es la
+        // última red de seguridad por si la apertura llegara desde otro camino.
+        if (error.code === '23505') {
+            return res.status(400).json({ error: 'Ya existe una caja abierta. Ciérrala primero.' });
+        }
         console.error('Error al abrir caja:', error);
         res.status(500).json({ error: 'Error al abrir la caja' });
+    } finally {
+        client.release();
     }
 });
 
@@ -111,7 +145,7 @@ router.post('/cerrar', async (req, res) => {
         // ya estaba cerrada. El UPDATE no tocaba ninguna fila pero igual respondía
         // "Caja cerrada correctamente", dejando la caja realmente activa abierta sin
         // que nadie se diera cuenta.
-        const cajaAbiertaRes = await pool.query('SELECT id, usuario_id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1');
+        const cajaAbiertaRes = await pool.query('SELECT id, usuario_id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1');
         if (cajaAbiertaRes.rows.length === 0) {
             return res.status(400).json({ error: 'No hay ninguna caja abierta para cerrar. Actualiza la página.' });
         }
@@ -130,6 +164,18 @@ router.post('/cerrar', async (req, res) => {
             SET saldo_final = $1, fecha_cierre = NOW()
             WHERE id = $2
         `, [saldo_final, caja_id]);
+
+        // Si por una apertura duplicada vieja hubiera quedado otra caja abierta sin
+        // nada adentro, se cierra junto con esta. Si no, el sistema seguiría creyendo
+        // que hay un turno activo (vacío) después de cerrar el turno de verdad.
+        await pool.query(`
+            UPDATE cajas c
+            SET saldo_final = c.saldo_inicial, fecha_cierre = NOW()
+            WHERE c.fecha_cierre IS NULL
+              AND NOT EXISTS (SELECT 1 FROM ventas      WHERE caja_id = c.id)
+              AND NOT EXISTS (SELECT 1 FROM gastos_caja WHERE caja_id = c.id)
+              AND NOT EXISTS (SELECT 1 FROM comandas    WHERE caja_id = c.id)
+        `);
 
         registrarBitacora({
             usuario_id, accion: 'CERRAR_CAJA', entidad_tipo: 'caja', entidad_id: caja_id,
@@ -250,7 +296,7 @@ router.post('/gastos', async (req, res) => {
         // Igual que en /cerrar: la caja del gasto se determina en el servidor, no con
         // el caja_id que traiga el navegador, para que un gasto nunca quede pegado a
         // una caja vieja/cerrada si la pantalla no se había refrescado.
-        const cajaAbiertaRes = await pool.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1');
+        const cajaAbiertaRes = await pool.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1');
         if (cajaAbiertaRes.rows.length === 0) {
             return res.status(400).json({ error: 'No hay una caja abierta para registrar el gasto.' });
         }

@@ -1638,6 +1638,43 @@ pool.query('SELECT NOW()', async (err, res) => {
         console.log('Info Migración comanda única por mesa:', comandaUnicaErr.message);
     }
 
+    // Garantía a nivel de base de datos: nunca puede haber dos turnos de caja
+    // abiertos al mismo tiempo. Antes esto solo se validaba con un SELECT-antes-de-
+    // INSERT en /api/caja/abrir, que no es atómico: el 07/12/2026 el pedido de
+    // apertura llegó dos veces con 8 milisegundos de diferencia, ambos vieron "no hay
+    // caja abierta" y quedaron las cajas 289 y 290 abiertas a la vez. Las 107 ventas
+    // del día (Bs. 6.198) se guardaron en la 289, pero el panel de Control de Caja
+    // leía la 290 y mostraba Bs. 0.00 todo el día.
+    // Primero se cierran las cajas abiertas duplicadas que estén completamente vacías
+    // (se conserva siempre la más antigua, que es la que recibe las ventas) y después
+    // se crea el índice que impide que vuelva a ocurrir.
+    try {
+        const vacias = await pool.query(`
+            UPDATE cajas c
+            SET saldo_final = c.saldo_inicial, fecha_cierre = NOW()
+            WHERE c.fecha_cierre IS NULL
+              AND EXISTS (SELECT 1 FROM cajas o WHERE o.fecha_cierre IS NULL AND o.id < c.id)
+              AND NOT EXISTS (SELECT 1 FROM ventas      WHERE caja_id = c.id)
+              AND NOT EXISTS (SELECT 1 FROM gastos_caja WHERE caja_id = c.id)
+              AND NOT EXISTS (SELECT 1 FROM comandas    WHERE caja_id = c.id)
+            RETURNING id
+        `);
+        if (vacias.rowCount > 0) {
+            console.log(`🧹 Cajas abiertas duplicadas y vacías cerradas: ${vacias.rows.map(f => f.id).join(', ')}`);
+        }
+
+        await pool.query(`
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_cajas_una_sola_abierta
+            ON cajas ((fecha_cierre IS NULL)) WHERE fecha_cierre IS NULL;
+        `);
+        console.log('✅ Restricción de un solo turno de caja abierto verificada/creada.');
+    } catch (cajaUnicaErr) {
+        // Si quedaran dos cajas abiertas con movimientos reales, el índice no se puede
+        // crear: hay que decidir a mano qué hacer con cada una. El sistema sigue
+        // funcionando igual, solo queda sin esta protección extra.
+        console.log('Info Migración caja única abierta:', cajaUnicaErr.message);
+    }
+
     console.log('✅ Base de Datos Optimizada y marca Café La Paz aplicada.');
   }
 });

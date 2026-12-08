@@ -48,7 +48,7 @@ router.post('/', checkMeseroOAdmin, async (req, res) => {
 
         // Obtener caja abierta (si existe)
         const cajaRes = await client.query(`
-            SELECT id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1
+            SELECT id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1
         `);
         const cajaId = cajaRes.rows.length > 0 ? cajaRes.rows[0].id : null;
 
@@ -776,7 +776,7 @@ router.post('/:id/pagar', async (req, res) => {
 
         // Obtener caja abierta para el cobro
         const cajaRes = await client.query(`
-            SELECT id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1
+            SELECT id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1
         `);
         if (cajaRes.rows.length === 0) {
             await client.query('ROLLBACK');

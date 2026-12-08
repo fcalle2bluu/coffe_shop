@@ -176,7 +176,7 @@ router.post('/', async (req, res) => {
         // abría otra) mientras la pantalla de venta seguía abierta en el navegador sin
         // recargar, el caja_id quedaba pegado en localStorage a la caja ya cerrada y
         // esas ventas desaparecían del turno realmente activo.
-        const cajaAbiertaRes = await client.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1');
+        const cajaAbiertaRes = await client.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1');
         if (cajaAbiertaRes.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(400).json({ error: 'No hay una caja abierta. Actualiza la página y abre la caja antes de cobrar.' });

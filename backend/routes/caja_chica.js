@@ -23,7 +23,7 @@ router.post('/gastos', async (req, res) => {
         // Igual que en caja.js: la caja del gasto se determina en el servidor (no con
         // un caja_id que mande el navegador), para que nunca quede pegado a una caja
         // vieja/cerrada.
-        const cajaAbiertaRes = await pool.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL LIMIT 1');
+        const cajaAbiertaRes = await pool.query('SELECT id FROM cajas WHERE fecha_cierre IS NULL ORDER BY id ASC LIMIT 1');
         if (cajaAbiertaRes.rows.length === 0) {
             return res.status(400).json({ error: 'No hay una caja abierta para registrar el gasto.' });
         }
