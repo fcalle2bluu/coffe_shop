@@ -154,6 +154,16 @@ router.post('/clear-all-products', async (req, res) => {
     }
 });
 
+// Ventana del control antiduplicado de la venta directa, en segundos. Los duplicados
+// reales que quedaron en los registros ocurrieron todos a menos de 2 segundos; 8 deja
+// un margen amplio sobre eso y sigue estando por debajo de lo que tarda una persona en
+// cerrar el ticket, volver a armar el carrito y cobrar de nuevo. No conviene agrandarla:
+// mientras más larga, más chance de confundir con un duplicado a dos clientes que
+// pidieron lo mismo y pagaron igual.
+const VENTANA_ANTIDUPLICADO_SEG = 8;
+// Número arbitrario: solo sirve para identificar este candado y no chocar con otros.
+const CANDADO_VENTA_DIRECTA = 918273646;
+
 // 2. Procesar una nueva venta (Transacción Completa)
 router.post('/', async (req, res) => {
     let { usuario_id, total, metodo_pago, detalles } = req.body;
@@ -182,6 +192,70 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ error: 'No hay una caja abierta. Actualiza la página y abre la caja antes de cobrar.' });
         }
         const caja_id = cajaAbiertaRes.rows[0].id;
+
+        // Paso 0: Control antiduplicado del Punto de Venta directo.
+        //
+        // Acá no hay comanda que trabar: la venta directa nace del carrito y no tiene
+        // un total previo contra el cual contrastarla, así que no existe una "fila
+        // padre" que bloquear como sí se hace al cobrar una comanda. La única defensa
+        // era que el botón COBRAR se deshabilita al primer clic, y eso vive en la
+        // pantalla: no sobrevive a una recarga, a un segundo dispositivo, ni a un
+        // reintento del cajero cuando la conexión tarda y parece que no pasó nada.
+        // En los registros quedaron 11 ventas repetidas a menos de 2 segundos una de
+        // otra (junio y agosto de 2026), imposibles de hacer a mano: después de cobrar
+        // hay que cerrar el modal y volver a cargar el carrito.
+        //
+        // Lo que se hace: se serializan las ventas idénticas con un candado y, si la
+        // misma venta ya quedó registrada hace unos segundos, se devuelve ESA venta en
+        // lugar de crear otra. El candado es imprescindible: sin él, dos pedidos que
+        // llegan juntos se leen el uno al otro como inexistentes (los dos consultan
+        // antes de que el otro haya confirmado) y los dos insertan igual, que es
+        // exactamente la carrera que causó los duplicados de las comandas.
+        //
+        // El candado se toma sobre la huella de la venta, no sobre la caja entera, para
+        // que dos cobros distintos hechos a la vez no se hagan esperar entre sí.
+        const huellaItems = detalles
+            .map(i => ({ p: parseInt(i.producto_id, 10), c: parseInt(i.cantidad, 10) }))
+            .sort((a, b) => (a.p - b.p) || (a.c - b.c))
+            .map(i => `${i.p}x${i.c}`)
+            .join(',');
+        const huellaVenta = `${caja_id}|${usuario_id}|${total}|${metodo_pago}|${huellaItems}`;
+        await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [CANDADO_VENTA_DIRECTA, huellaVenta]);
+
+        // Idéntica = misma caja, mismo cajero, mismo total, mismo método de pago y
+        // exactamente los mismos productos con las mismas cantidades. Si cambia aunque
+        // sea un ítem, es otra venta y entra normal.
+        const repetida = await client.query(`
+            SELECT v.id
+            FROM ventas v
+            WHERE v.comanda_id IS NULL
+              AND v.es_historica IS NOT TRUE
+              AND v.caja_id = $1
+              AND COALESCE(v.usuario_id, -1) = COALESCE($2, -1)
+              AND v.total = $3
+              AND v.metodo_pago = $4
+              AND v.fecha_venta > NOW() - ($5 || ' seconds')::interval
+              AND COALESCE((
+                    SELECT STRING_AGG(d.producto_id || 'x' || d.cantidad, ',' ORDER BY d.producto_id, d.cantidad)
+                    FROM detalle_ventas d WHERE d.venta_id = v.id
+              ), '') = $6
+            ORDER BY v.id DESC
+            LIMIT 1
+        `, [caja_id, usuario_id, total, metodo_pago, VENTANA_ANTIDUPLICADO_SEG, huellaItems]);
+
+        if (repetida.rows.length > 0) {
+            // No se inventa nada ni se pierde plata: la venta YA está registrada y se
+            // devuelve su número de ticket. El aviso que ve el cajero es distinto al de
+            // una venta nueva, así que si de verdad eran dos clientes con lo mismo, se
+            // da cuenta en el momento y vuelve a cobrar unos segundos después.
+            await client.query('ROLLBACK');
+            const ventaPrevia = repetida.rows[0].id;
+            registrarBitacora({
+                usuario_id, accion: 'VENTA_DIRECTA_DUPLICADA_EVITADA', entidad_tipo: 'venta', entidad_id: ventaPrevia,
+                detalle: { total, metodo_pago, caja_id, items: huellaItems, ventana_segundos: VENTANA_ANTIDUPLICADO_SEG }
+            });
+            return res.status(200).json({ venta_id: ventaPrevia, duplicado_evitado: true });
+        }
 
         // Paso 1: Registrar la cabecera de la venta
         const insertVenta = `

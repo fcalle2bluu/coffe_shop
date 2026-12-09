@@ -316,15 +316,37 @@ async function procesarCobro() {
         const vId = data.venta_id || (data.ticket && data.ticket.id); // <--- CORRECCIÓN DE ACCESO
         ultimaVentaId = vId;
 
-        // Mostrar Modal de Éxito
-        document.getElementById('info-ticket').innerText = `Ticket #${vId} | ${payload.metodo_pago}`;
-        document.getElementById('modalExito').classList.remove('hidden');
+        // El servidor avisa cuando esta venta ya estaba registrada hace segundos y la
+        // devolvió en lugar de duplicarla. Se muestra distinto a propósito: si en
+        // realidad eran dos clientes que pidieron y pagaron lo mismo, el cajero tiene
+        // que enterarse en el momento para volver a cobrar, no descubrirlo en el arqueo.
+        mostrarModalExito(vId, payload.metodo_pago, !!data.duplicado_evitado);
 
     } catch (error) {
         alert("Error de Venta: " + error.message);
         btnCobrar.disabled = false;
         btnCobrar.innerHTML = `COBRAR Bs. <span id="btn-total">${totalVenta.toFixed(2)}</span>`;
     }
+}
+
+function mostrarModalExito(vId, metodoPago, fueDuplicado) {
+    const icono = document.getElementById('icono-exito');
+    const simbolo = document.getElementById('icono-exito-simbolo');
+    const titulo = document.getElementById('titulo-exito');
+    const info = document.getElementById('info-ticket');
+
+    if (fueDuplicado) {
+        icono.className = 'w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center text-3xl mb-4';
+        simbolo.className = 'fa-solid fa-triangle-exclamation';
+        titulo.innerText = 'Esta venta ya estaba registrada';
+        info.innerText = `No se cobró dos veces. Ticket #${vId} | ${metodoPago}. Si eran dos clientes distintos, volvé a cobrar en unos segundos.`;
+    } else {
+        icono.className = 'w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-3xl mb-4';
+        simbolo.className = 'fa-solid fa-check';
+        titulo.innerText = '¡Venta Exitosa!';
+        info.innerText = `Ticket #${vId} | ${metodoPago}`;
+    }
+    document.getElementById('modalExito').classList.remove('hidden');
 }
 
 function cerrarModalExito() {
