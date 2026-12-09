@@ -1040,8 +1040,24 @@ function actualizarResumenCobroDividido() {
     document.getElementById('btn-confirmar-cobro-dividido').disabled = !coincide;
 }
 
+// Candado único para los tres caminos de cobro (normal, dividido y con factura).
+// Mientras un cobro está viajando al servidor, ningún otro puede salir: así un
+// doble clic en "Cobrar", o un segundo toque porque la conexión tardaba, no manda
+// el cobro dos veces. El servidor ya traba la comanda por su lado; esto evita que
+// el cajero llegue siquiera a generar el segundo pedido.
+let cobroEnCurso = false;
+function tomarCandadoCobro() {
+    if (cobroEnCurso) return false;
+    cobroEnCurso = true;
+    return true;
+}
+function soltarCandadoCobro() {
+    cobroEnCurso = false;
+}
+
 async function confirmarCobroDividido() {
     if (!comandaActivaMesa) return;
+    if (!tomarCandadoCobro()) return;
     const filas = document.querySelectorAll('#lista-pagos-divididos .pago-dividido-fila');
     const pagos = Array.from(filas)
         .map(f => ({
@@ -1069,6 +1085,8 @@ async function confirmarCobroDividido() {
         seleccionarMesa(mesaSeleccionada);
     } catch (e) {
         alert('❌ Error al procesar cobro dividido: ' + e.message);
+    } finally {
+        soltarCandadoCobro();
     }
 }
 
@@ -1105,6 +1123,7 @@ async function confirmarCobroFactura() {
 
     if (!razon) { alert('Falta la razón social de la factura.'); return; }
     if (!nit) { alert('Falta el NIT.'); return; }
+    if (!tomarCandadoCobro()) return;
 
     const btn = document.getElementById('btn-confirmar-factura');
     btn.disabled = true;
@@ -1132,6 +1151,7 @@ async function confirmarCobroFactura() {
         alert('❌ Error al cobrar con factura: ' + e.message);
     } finally {
         btn.disabled = false;
+        soltarCandadoCobro();
     }
 }
 
@@ -1139,6 +1159,7 @@ let ultimaVentaRegistradaId = null;
 
 async function confirmarCobro() {
     if (!comandaActivaMesa) return;
+    if (!tomarCandadoCobro()) return;
     const metodoPago = document.getElementById('sel-metodo-pago').value;
 
     try {
@@ -1166,6 +1187,8 @@ async function confirmarCobro() {
         seleccionarMesa(mesaSeleccionada);
     } catch (e) {
         alert('❌ Error al procesar cobro: ' + e.message);
+    } finally {
+        soltarCandadoCobro();
     }
 }
 

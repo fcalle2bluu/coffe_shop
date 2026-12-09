@@ -736,8 +736,18 @@ router.post('/:id/pagar', async (req, res) => {
     try {
         await client.query('BEGIN');
 
-        // 1. Obtener la comanda y sus productos
-        const comandaRes = await client.query('SELECT * FROM comandas WHERE id = $1', [id]);
+        // 1. Obtener la comanda y sus productos.
+        //
+        // FOR UPDATE es imprescindible, no un detalle: traba la fila de la comanda
+        // hasta que esta transacción termine. Sin eso, dos cobros de la misma
+        // comanda que llegaban casi al mismo tiempo (un doble clic en "Cobrar", o
+        // el cajero tocando de nuevo porque la conexión tardaba) leían los dos la
+        // comanda como "ENTREGADA", los dos pasaban el control de "ya está pagada"
+        // de más abajo, y los dos registraban su venta: la comanda quedaba cobrada
+        // dos veces y el día aparecía con plata que nunca entró. Con la traba, el
+        // segundo cobro espera al primero y recién entonces lee la comanda, que ya
+        // figura PAGADA, así que se rechaza como corresponde.
+        const comandaRes = await client.query('SELECT * FROM comandas WHERE id = $1 FOR UPDATE', [id]);
         if (comandaRes.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Comanda no encontrada.' });
