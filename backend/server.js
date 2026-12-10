@@ -99,6 +99,7 @@ app.use('/api/caja-chica', rutasCajaChica);
 app.use('/api/facturas', rutasFacturas);
 app.use('/api/facturas-pendientes', rutasFacturasPendientes);
 app.use('/api/reportes', rutasReportes);
+app.use('/api/reloj', require('./routes/reloj'));
 
 // ==========================================
 // 4.1 HEALTH CHECK (para monitores externos tipo UptimeRobot)
