@@ -32,7 +32,8 @@ router.get('/resumen', async (req, res) => {
             `),
             // Semana de domingo a sábado, igual que el gráfico del Panel de Control.
             pool.query(`
-                SELECT EXTRACT(DOW FROM d.dia)::int AS dow, COALESCE(SUM(v.total), 0) AS total
+                SELECT EXTRACT(DOW FROM d.dia)::int AS dow, EXTRACT(DAY FROM d.dia)::int AS dia,
+                       COALESCE(SUM(v.total), 0) AS total, COUNT(v.id)::int AS n
                 FROM generate_series(
                         date_trunc('week', (now() AT TIME ZONE ${TZ})::date + 1)::date - 1,
                         date_trunc('week', (now() AT TIME ZONE ${TZ})::date + 1)::date + 5,
@@ -96,6 +97,8 @@ router.get('/resumen', async (req, res) => {
             vs: prom > 0 ? Math.round((hoy / prom - 1) * 100) : 0,
             mes: num(ventas.rows[0].mes),
             sem,
+            sn: semana.rows.map(r => r.n),
+            sd: semana.rows.map(r => r.dia),
             dow,
             top: top.rows.map(t => [t.nombre, num(t.total), num(t.cant)]),
             caja: cajaRow
